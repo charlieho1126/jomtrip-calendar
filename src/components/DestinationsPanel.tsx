@@ -15,43 +15,75 @@ import {
   Clock,
   Check,
   X,
+  Users,
 } from 'lucide-react';
-import { DestinationWithVotes, Friend } from '@/types';
-import { formatRM, formatShortDate } from '@/lib/dateUtils';
+import {
+  ActivityJoin,
+  DestinationDateSlot,
+  DestinationWithVotes,
+  Friend,
+} from '@/types';
+import { expandDateRange, formatRM, formatShortDate } from '@/lib/dateUtils';
 
 interface DestinationsPanelProps {
   destinations: DestinationWithVotes[];
+  activityJoins: ActivityJoin[];
   currentUser: string | null;
   friends: Friend[];
   onOpenAddModal: () => void;
   onToggleVote: (destinationId: string) => Promise<void> | void;
-  onUpdateDates: (
+  onUpdateSlots: (
     destinationId: string,
-    startDate: string | null,
-    endDate: string | null
+    slots: DestinationDateSlot[]
   ) => Promise<void> | void;
   onJumpToDate: (dateIso: string) => void;
   onDeleteDestination: (destinationId: string) => Promise<void> | void;
   onRequireUser: () => void;
 }
 
+interface DraftSlot {
+  id: string;
+  start_date: string;
+  end_date: string;
+}
+
+function makeEmptySlot(): DraftSlot {
+  return {
+    id: `slot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    start_date: '',
+    end_date: '',
+  };
+}
+
 export function DestinationsPanel({
   destinations,
+  activityJoins,
   currentUser,
   friends,
   onOpenAddModal,
   onToggleVote,
-  onUpdateDates,
+  onUpdateSlots,
   onJumpToDate,
   onDeleteDestination,
   onRequireUser,
 }: DestinationsPanelProps) {
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
-  const [draftStart, setDraftStart] = useState('');
-  const [draftEnd, setDraftEnd] = useState('');
+  const [draftSlots, setDraftSlots] = useState<DraftSlot[]>([]);
   const [savingDate, setSavingDate] = useState(false);
 
   const friendColorMap = new Map(friends.map((f) => [f.name, f.avatar_color]));
+
+  // Count how many distinct friends joined a given destination within a specific slot
+  const getSlotJoinCount = (destId: string, slot: DestinationDateSlot): number => {
+    const dates = new Set(expandDateRange(slot.start_date, slot.end_date));
+    const joinedFriends = new Set<string>();
+    for (const j of activityJoins) {
+      if (j.destination_id === destId && dates.has(j.date)) {
+        joinedFriends.add(j.friend_name);
+      }
+    }
+    return joinedFriends.size;
+  };
 
   const handleVoteClick = (destId: string) => {
     if (!currentUser) {
@@ -75,26 +107,47 @@ export function DestinationsPanel({
       return;
     }
     setEditingDateId(dest.id);
-    setDraftStart(dest.start_date ?? '');
-    setDraftEnd(dest.end_date ?? '');
+    setDraftSlots(
+      dest.slots.length > 0
+        ? dest.slots.map((s) => ({ ...s }))
+        : [makeEmptySlot()]
+    );
   };
 
-  const handleSaveDates = async (destId: string) => {
+  const updateDraftSlot = (
+    idx: number,
+    field: 'start_date' | 'end_date',
+    val: string
+  ) => {
+    setDraftSlots((prev) =>
+      prev.map((s, i) => {
+        if (i !== idx) return s;
+        const next = { ...s, [field]: val };
+        if (field === 'start_date' && next.end_date && val && next.end_date < val) {
+          next.end_date = val;
+        }
+        return next;
+      })
+    );
+  };
+
+  const handleSaveSlots = async (destId: string) => {
     if (savingDate) return;
     setSavingDate(true);
     try {
-      await onUpdateDates(destId, draftStart || null, draftEnd || null);
-      setEditingDateId(null);
-    } finally {
-      setSavingDate(false);
-    }
-  };
-
-  const handleClearDates = async (destId: string) => {
-    if (savingDate) return;
-    setSavingDate(true);
-    try {
-      await onUpdateDates(destId, null, null);
+      const cleaned: DestinationDateSlot[] = draftSlots
+        .filter((s) => Boolean(s.start_date.trim()))
+        .map((s, idx) => {
+          const start = s.start_date.trim();
+          const end =
+            s.end_date.trim() && s.end_date.trim() >= start ? s.end_date.trim() : start;
+          return {
+            id: s.id || `slot-${idx}-${start}`,
+            start_date: start,
+            end_date: end,
+          };
+        });
+      await onUpdateSlots(destId, cleaned);
       setEditingDateId(null);
     } finally {
       setSavingDate(false);
@@ -116,7 +169,7 @@ export function DestinationsPanel({
             想去的地方 & 预算
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            设定日期后将同步出现在共享日历上
+            支持添加多个候选日期，同步到日历供大家选日期加入
           </p>
         </div>
 
@@ -141,7 +194,7 @@ export function DestinationsPanel({
             还没有目的地提案
           </p>
           <p className="text-xs text-neutral-500 mt-1 mb-4">
-            添加大家想去的地方或节日活动，还可以直接标上日期同步到日历！
+            添加大家想去的地方或节日活动，还可以加多个候选日期同步到日历！
           </p>
           <button
             type="button"
@@ -161,11 +214,6 @@ export function DestinationsPanel({
               dest.budget_hotel != null ||
               dest.budget_activities != null;
             const isEditingDate = editingDateId === dest.id;
-            const dateLabel = dest.start_date
-              ? dest.end_date && dest.end_date !== dest.start_date
-                ? `${formatShortDate(dest.start_date)} – ${formatShortDate(dest.end_date)}`
-                : formatShortDate(dest.start_date)
-              : null;
 
             return (
               <article
@@ -207,39 +255,51 @@ export function DestinationsPanel({
                       </span>
                     </div>
 
-                    {/* Scheduled Date Badge / Quick Set Date */}
+                    {/* Candidate Date Slots Badges */}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {dateLabel && dest.start_date ? (
-                        <>
+                      {dest.slots.map((slot) => {
+                        const rangeLabel =
+                          slot.end_date && slot.end_date !== slot.start_date
+                            ? `${formatShortDate(slot.start_date)}–${formatShortDate(slot.end_date)}`
+                            : formatShortDate(slot.start_date);
+                        const joinCount = getSlotJoinCount(dest.id, slot);
+
+                        return (
                           <button
+                            key={slot.id}
                             type="button"
-                            onClick={() => onJumpToDate(dest.start_date!)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[11px] font-semibold hover:bg-indigo-100/80 transition-colors tabular-nums"
-                            title="点击在日历中查看"
+                            onClick={() => onJumpToDate(slot.start_date)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[11px] font-semibold hover:bg-indigo-100/80 transition-colors tabular-nums"
+                            title="点击在日历中查看并加入"
                           >
                             <CalendarDays className="w-3 h-3" />
                             <span>
-                              {dest.start_date.slice(0, 4)}年 {dateLabel}
+                              {slot.start_date.slice(0, 4)}年 {rangeLabel}
                             </span>
+                            {joinCount > 0 && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px]">
+                                <Users className="w-2.5 h-2.5" />
+                                {joinCount}人
+                              </span>
+                            )}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDateEditor(dest)}
-                            className="text-[11px] font-medium text-neutral-400 hover:text-indigo-600 px-1.5 py-0.5 transition-colors"
-                          >
-                            改日期
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDateEditor(dest)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-50 text-neutral-600 border border-dashed border-neutral-300 text-[11px] font-medium hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/60 transition-colors"
-                        >
-                          <CalendarDays className="w-3 h-3" />
-                          <span>设定日期并同步到日历</span>
-                        </button>
-                      )}
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDateEditor(dest)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                          dest.slots.length > 0
+                            ? 'text-indigo-600 hover:bg-indigo-50'
+                            : 'bg-neutral-50 text-neutral-600 border border-dashed border-neutral-300 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/60'
+                        }`}
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>
+                          {dest.slots.length > 0 ? '加/改日期' : '设定候选日期'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
@@ -273,12 +333,12 @@ export function DestinationsPanel({
                   </button>
                 </div>
 
-                {/* Inline Date Editor */}
+                {/* Inline Multi-Slot Date Editor */}
                 {isEditingDate && (
                   <div className="mt-3 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5 animate-fade-in">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-indigo-900">
-                        设定活动 / 出发日期
+                        管理候选日期（可加多组供大家选择）
                       </span>
                       <button
                         type="button"
@@ -289,57 +349,82 @@ export function DestinationsPanel({
                         <X className="w-4 h-4" />
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] text-indigo-700/80 mb-1">
-                          开始日期
-                        </label>
-                        <input
-                          type="date"
-                          value={draftStart}
-                          onChange={(e) => {
-                            setDraftStart(e.target.value);
-                            if (draftEnd && e.target.value && draftEnd < e.target.value) {
-                              setDraftEnd(e.target.value);
-                            }
-                          }}
-                          className="w-full px-2 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs tabular-nums focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-indigo-700/80 mb-1">
-                          结束日期（选填）
-                        </label>
-                        <input
-                          type="date"
-                          min={draftStart || undefined}
-                          value={draftEnd}
-                          onChange={(e) => setDraftEnd(e.target.value)}
-                          className="w-full px-2 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs tabular-nums focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      {dest.start_date ? (
-                        <button
-                          type="button"
-                          disabled={savingDate}
-                          onClick={() => handleClearDates(dest.id)}
-                          className="text-[11px] font-medium text-rose-600 hover:underline"
+
+                    <div className="space-y-2">
+                      {draftSlots.map((slot, idx) => (
+                        <div
+                          key={slot.id}
+                          className="p-2 rounded-lg bg-white border border-indigo-100 space-y-1.5"
                         >
-                          清除日期
-                        </button>
-                      ) : (
-                        <span />
-                      )}
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold text-indigo-700">
+                              候选 {idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftSlots((prev) =>
+                                  prev.filter((_, i) => i !== idx)
+                                )
+                              }
+                              className="text-[10px] text-neutral-400 hover:text-rose-600"
+                            >
+                              移除
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-neutral-500 mb-0.5">
+                                开始日期
+                              </label>
+                              <input
+                                type="date"
+                                value={slot.start_date}
+                                onChange={(e) =>
+                                  updateDraftSlot(idx, 'start_date', e.target.value)
+                                }
+                                className="w-full px-2 py-1 rounded-md bg-neutral-50 border border-indigo-200 text-xs tabular-nums focus:outline-none focus:bg-white focus:border-indigo-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-neutral-500 mb-0.5">
+                                结束日期（选填）
+                              </label>
+                              <input
+                                type="date"
+                                min={slot.start_date || undefined}
+                                value={slot.end_date}
+                                onChange={(e) =>
+                                  updateDraftSlot(idx, 'end_date', e.target.value)
+                                }
+                                className="w-full px-2 py-1 rounded-md bg-neutral-50 border border-indigo-200 text-xs tabular-nums focus:outline-none focus:bg-white focus:border-indigo-500"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
                       <button
                         type="button"
-                        disabled={!draftStart || savingDate}
-                        onClick={() => handleSaveDates(dest.id)}
+                        onClick={() =>
+                          setDraftSlots((prev) => [...prev, makeEmptySlot()])
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>加入更多日期</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={savingDate}
+                        onClick={() => handleSaveSlots(dest.id)}
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-40 transition-colors"
                       >
                         <Check className="w-3.5 h-3.5" />
-                        <span>{savingDate ? '保存中...' : '保存并同步到日历'}</span>
+                        <span>{savingDate ? '保存中...' : '保存并同步'}</span>
                       </button>
                     </div>
                   </div>

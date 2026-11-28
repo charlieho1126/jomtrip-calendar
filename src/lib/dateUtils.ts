@@ -164,3 +164,32 @@ export function computeTopDateRanges(
 export function formatRM(amount: number): string {
   return `RM ${amount.toLocaleString('en-MY')}`;
 }
+
+export function normalizeDestinationSlots(dest: {
+  start_date?: string | null;
+  end_date?: string | null;
+  date_slots?: { id?: string; start_date: string; end_date?: string }[] | null;
+}): { id: string; start_date: string; end_date: string }[] {
+  const raw = Array.isArray(dest.date_slots) ? dest.date_slots : [];
+  const valid = raw
+    .filter((s) => Boolean(s && s.start_date))
+    .map((s, idx) => {
+      const start = s.start_date;
+      const end = s.end_date && s.end_date >= start ? s.end_date : start;
+      return {
+        id: s.id || `slot-${idx}-${start}`,
+        start_date: start,
+        end_date: end,
+      };
+    });
+
+  if (valid.length > 0) return valid;
+
+  if (dest.start_date) {
+    const start = dest.start_date;
+    const end = dest.end_date && dest.end_date >= start ? dest.end_date : start;
+    return [{ id: `legacy-${start}`, start_date: start, end_date: end }];
+  }
+
+  return [];
+}

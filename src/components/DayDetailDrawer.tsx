@@ -10,16 +10,24 @@ import {
   CalendarRange,
   Sparkles,
   MapPin,
-  Heart,
+  UserPlus,
+  UserCheck,
 } from 'lucide-react';
 import {
+  ActivityJoin,
   Availability,
   AvailabilityStatus,
+  DestinationDateSlot,
   DestinationWithVotes,
   Friend,
 } from '@/types';
 import { HOLIDAY_MAP } from '@/data/malaysiaHolidays';
-import { formatFullDateZh, formatRM, formatShortDate } from '@/lib/dateUtils';
+import {
+  expandDateRange,
+  formatFullDateZh,
+  formatRM,
+  formatShortDate,
+} from '@/lib/dateUtils';
 
 interface DayDetailDrawerProps {
   dateIso: string | null;
@@ -27,9 +35,14 @@ interface DayDetailDrawerProps {
   friends: Friend[];
   availabilities: Availability[];
   destinations: DestinationWithVotes[];
+  activityJoins: ActivityJoin[];
   onClose: () => void;
   onSetStatus: (dateIso: string, status: AvailabilityStatus | null) => Promise<void> | void;
-  onToggleVote: (destinationId: string) => Promise<void> | void;
+  onSetActivityJoin: (
+    destinationId: string,
+    dates: string[],
+    join: boolean
+  ) => Promise<void> | void;
   onStartRangeFromDate: (dateIso: string) => void;
   onRequireUser: () => void;
 }
@@ -40,9 +53,10 @@ export function DayDetailDrawer({
   friends,
   availabilities,
   destinations,
+  activityJoins,
   onClose,
   onSetStatus,
-  onToggleVote,
+  onSetActivityJoin,
   onStartRangeFromDate,
   onRequireUser,
 }: DayDetailDrawerProps) {
@@ -51,16 +65,19 @@ export function DayDetailDrawer({
     [friends]
   );
 
-  const dayDestinations = useMemo(() => {
+  // Find all destinations/activities that have a slot covering dateIso
+  const dayActivities = useMemo(() => {
     if (!dateIso) return [];
-    return destinations.filter((dest) => {
-      if (!dest.start_date) return false;
-      const end =
-        dest.end_date && dest.end_date >= dest.start_date
-          ? dest.end_date
-          : dest.start_date;
-      return dateIso >= dest.start_date && dateIso <= end;
-    });
+    const results: { dest: DestinationWithVotes; slot: DestinationDateSlot }[] = [];
+    for (const dest of destinations) {
+      const matchingSlot = dest.slots.find(
+        (s) => dateIso >= s.start_date && dateIso <= s.end_date
+      );
+      if (matchingSlot) {
+        results.push({ dest, slot: matchingSlot });
+      }
+    }
+    return results;
   }, [dateIso, destinations]);
 
   const dayBreakdown = useMemo(() => {
@@ -102,12 +119,16 @@ export function DayDetailDrawer({
     onSetStatus(dateIso, status);
   };
 
-  const handleVote = (destId: string) => {
+  const handleToggleActivityJoin = (
+    destId: string,
+    dates: string[],
+    join: boolean
+  ) => {
     if (!currentUser) {
       onRequireUser();
       return;
     }
-    onToggleVote(destId);
+    onSetActivityJoin(destId, dates, join);
   };
 
   const renderFriendChips = (names: string[], emptyText: string) => {
@@ -184,59 +205,156 @@ export function DayDetailDrawer({
           </button>
         </div>
 
-        {/* Scheduled Destinations / Activities on this day */}
-        {dayDestinations.length > 0 && (
-          <div className="mb-4 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
-              <MapPin className="w-3.5 h-3.5" />
-              <span>当天计划地点 / 活动</span>
+        {/* Optional Joinable Activities on this day */}
+        {dayActivities.length > 0 && (
+          <div className="mb-5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
+                <MapPin className="w-3.5 h-3.5" />
+                <span>当天活动 / 地点（可选加入）</span>
+              </div>
+              {dayActivities.length > 1 && (
+                <span className="text-[11px] text-neutral-400">
+                  共 {dayActivities.length} 个活动可分别勾选
+                </span>
+              )}
             </div>
-            {dayDestinations.map((dest) => {
-              const hasVoted = Boolean(currentUser && dest.voters.includes(currentUser));
-              const rangeStr =
-                dest.start_date && dest.end_date && dest.end_date !== dest.start_date
-                  ? `${formatShortDate(dest.start_date)} – ${formatShortDate(dest.end_date)}`
-                  : dest.start_date
-                  ? formatShortDate(dest.start_date)
-                  : '';
+
+            {dayActivities.map(({ dest, slot }) => {
+              const slotDates = expandDateRange(slot.start_date, slot.end_date);
+              const isMultiDay = slotDates.length > 1;
+              const rangeStr = isMultiDay
+                ? `${formatShortDate(slot.start_date)} – ${formatShortDate(slot.end_date)} (${slotDates.length}天)`
+                : formatShortDate(slot.start_date);
+
+              // Friends who joined this specific activity on THIS dateIso
+              const joinedToday = activityJoins
+                .filter((j) => j.destination_id === dest.id && j.date === dateIso)
+                .map((j) => j.friend_name);
+
+              const hasJoinedToday = Boolean(
+                currentUser && joinedToday.includes(currentUser)
+              );
+
+              // Check if currentUser joined ALL days of this slot
+              const hasJoinedAllSlotDays = Boolean(
+                currentUser &&
+                  slotDates.every((d) =>
+                    activityJoins.some(
+                      (j) =>
+                        j.destination_id === dest.id &&
+                        j.date === d &&
+                        j.friend_name === currentUser
+                    )
+                  )
+              );
+
               return (
                 <div
-                  key={dest.id}
-                  className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 flex items-center justify-between gap-2.5"
+                  key={`${dest.id}-${slot.id}`}
+                  className={`p-3.5 rounded-2xl border transition-all ${
+                    hasJoinedToday
+                      ? 'bg-indigo-50/90 border-indigo-300'
+                      : 'bg-indigo-50/40 border-indigo-200/70'
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-neutral-900 truncate">
-                      {dest.title}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold text-neutral-900">
+                        {dest.title}
+                      </div>
+                      <div className="text-[11px] text-indigo-700/85 tabular-nums mt-0.5">
+                        {rangeStr} · 人均约 {formatRM(dest.budget_rm)}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-indigo-700/80 tabular-nums mt-0.5">
-                      {rangeStr} · 人均约 {formatRM(dest.budget_rm)}
+
+                    {/* Optional Join / Leave button for this activity on this day */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleActivityJoin(dest.id, [dateIso], !hasJoinedToday)
+                      }
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 shrink-0 ${
+                        hasJoinedToday
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'
+                      }`}
+                    >
+                      {hasJoinedToday ? (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>已加入</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>加入活动</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Multi-day quick action: join/leave whole slot in 1 tap */}
+                  {isMultiDay && (
+                    <div className="mt-2 flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleActivityJoin(
+                            dest.id,
+                            slotDates,
+                            !hasJoinedAllSlotDays
+                          )
+                        }
+                        className="text-[11px] font-medium text-indigo-600 hover:text-indigo-800 hover:underline"
+                      >
+                        {hasJoinedAllSlotDays
+                          ? `取消加入整个时段 (${slotDates.length}天)`
+                          : `一键加入整个时段 (${slotDates.length}天)`}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Who joined this activity on this date */}
+                  <div className="mt-2.5 pt-2 border-t border-indigo-200/50">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-medium text-indigo-900/70 tabular-nums">
+                        当天加入 ({joinedToday.length})：
+                      </span>
+                      {joinedToday.length === 0 ? (
+                        <span className="text-[11px] text-neutral-400">
+                          暂无人加入，点右上角可选加入
+                        </span>
+                      ) : (
+                        joinedToday.map((name) => (
+                          <span
+                            key={name}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-indigo-200/70 text-[11px] font-medium text-neutral-800"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{
+                                backgroundColor:
+                                  friendColorMap.get(name) ?? '#4F46E5',
+                              }}
+                            />
+                            {name}
+                          </span>
+                        ))
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleVote(dest.id)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all shrink-0 ${
-                      hasVoted
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white text-neutral-700 border-indigo-200 hover:border-emerald-300'
-                    }`}
-                  >
-                    <Heart
-                      className={`w-3 h-3 ${hasVoted ? 'fill-white text-white' : ''}`}
-                    />
-                    <span className="tabular-nums">{dest.voteCount}</span>
-                  </button>
                 </div>
               );
             })}
           </div>
         )}
 
-        {/* Current User Quick Action */}
+        {/* Current User General Day Availability */}
         <div className="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200/70 mb-5">
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-xs font-semibold text-neutral-700">
-              {currentUser ? `${currentUser} 的状态` : '标记我的状态'}
+              {currentUser ? `${currentUser} 当天有没有空` : '标记我当天有没有空'}
             </span>
             <button
               type="button"
@@ -303,7 +421,6 @@ export function DayDetailDrawer({
 
         {/* Friend Status Lists */}
         <div className="space-y-4">
-          {/* 可以 Join */}
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
@@ -317,7 +434,6 @@ export function DayDetailDrawer({
             {renderFriendChips(dayBreakdown.available, '还没有人标记「可以 Join」')}
           </div>
 
-          {/* 待定 */}
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
@@ -329,7 +445,6 @@ export function DayDetailDrawer({
             {renderFriendChips(dayBreakdown.maybe, '暂无')}
           </div>
 
-          {/* 不行 */}
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="w-2.5 h-2.5 rounded-full bg-neutral-400" />

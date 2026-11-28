@@ -19,15 +19,17 @@ export default function HomePage() {
     friends,
     availabilities,
     destinationsWithVotes,
+    activityJoins,
     loading,
     error,
     isLiveSupabase,
     ensureFriend,
     setDatesStatus,
     addDestination,
-    updateDestinationDates,
+    updateDestinationSlots,
     deleteDestination,
     toggleVote,
+    setActivityJoinForDates,
   } = useTripData();
 
   // Current user persisted in localStorage
@@ -215,14 +217,15 @@ export default function HomePage() {
             >
               <DestinationsPanel
                 destinations={destinationsWithVotes}
+                activityJoins={activityJoins}
                 currentUser={currentUser}
                 friends={friends}
                 onOpenAddModal={() => setShowAddDestModal(true)}
                 onToggleVote={(destId) =>
                   currentUser ? toggleVote(destId, currentUser) : undefined
                 }
-                onUpdateDates={(destId, start, end) =>
-                  updateDestinationDates(destId, start, end)
+                onUpdateSlots={(destId, slots) =>
+                  updateDestinationSlots(destId, slots)
                 }
                 onJumpToDate={handleJumpToDate}
                 onDeleteDestination={(destId) => deleteDestination(destId)}
@@ -240,12 +243,15 @@ export default function HomePage() {
         friends={friends}
         availabilities={availabilities}
         destinations={destinationsWithVotes}
+        activityJoins={activityJoins}
         onClose={() => setSelectedDay(null)}
         onSetStatus={(dateIso, status) =>
           currentUser ? setDatesStatus(currentUser, [dateIso], status) : undefined
         }
-        onToggleVote={(destId) =>
-          currentUser ? toggleVote(destId, currentUser) : undefined
+        onSetActivityJoin={(destId, dates, join) =>
+          currentUser
+            ? setActivityJoinForDates(destId, dates, currentUser, join)
+            : undefined
         }
         onStartRangeFromDate={handleStartRangeFromDate}
         onRequireUser={() => setShowUserModal(true)}

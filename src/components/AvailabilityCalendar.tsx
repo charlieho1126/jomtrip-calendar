@@ -82,38 +82,50 @@ export function AvailabilityCalendar({
   const gridCells = useMemo(() => getMonthGrid(year, monthIndex), [year, monthIndex]);
   const monthHolidays = useMemo(() => getMonthHolidays(year, monthIndex), [year, monthIndex]);
 
-  // Map date -> scheduled destinations/activities
+  // Map date -> scheduled destinations/activities (across all candidate slots)
   const destinationsByDate = useMemo(() => {
     const map = new Map<string, DestinationWithVotes[]>();
     for (const dest of destinations) {
-      if (!dest.start_date) continue;
-      const end = dest.end_date && dest.end_date >= dest.start_date ? dest.end_date : dest.start_date;
-      const dates = expandDateRange(dest.start_date, end);
-      for (const d of dates) {
-        const list = map.get(d) ?? [];
-        list.push(dest);
-        map.set(d, list);
+      const seenDatesForDest = new Set<string>();
+      for (const slot of dest.slots) {
+        const dates = expandDateRange(slot.start_date, slot.end_date);
+        for (const d of dates) {
+          if (seenDatesForDest.has(d)) continue;
+          seenDatesForDest.add(d);
+          const list = map.get(d) ?? [];
+          list.push(dest);
+          map.set(d, list);
+        }
       }
     }
     return map;
   }, [destinations]);
 
-  // Destinations that overlap with the currently viewed month
-  const monthDestinations = useMemo(() => {
+  // All candidate slots that overlap with the currently viewed month
+  const monthDestinationSlots = useMemo(() => {
     const monthPrefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
-    const seen = new Set<string>();
-    const list: DestinationWithVotes[] = [];
-    destinationsByDate.forEach((dests, dateIso) => {
-      if (!dateIso.startsWith(monthPrefix)) return;
-      for (const dest of dests) {
-        if (!seen.has(dest.id)) {
-          seen.add(dest.id);
-          list.push(dest);
+    const items: {
+      key: string;
+      dest: DestinationWithVotes;
+      start_date: string;
+      end_date: string;
+    }[] = [];
+
+    for (const dest of destinations) {
+      for (const slot of dest.slots) {
+        const dates = expandDateRange(slot.start_date, slot.end_date);
+        if (dates.some((d) => d.startsWith(monthPrefix))) {
+          items.push({
+            key: `${dest.id}-${slot.id}`,
+            dest,
+            start_date: slot.start_date,
+            end_date: slot.end_date,
+          });
         }
       }
-    });
-    return list.sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
-  }, [destinationsByDate, year, monthIndex]);
+    }
+    return items.sort((a, b) => a.start_date.localeCompare(b.start_date));
+  }, [destinations, year, monthIndex]);
 
   // Precompute stats per date
   const dateStats = useMemo(() => {
@@ -534,26 +546,24 @@ export function AvailabilityCalendar({
       )}
 
       {/* Monthly Scheduled Destinations / Activities Strip */}
-      {monthDestinations.length > 0 && (
+      {monthDestinationSlots.length > 0 && (
         <div className="px-4 sm:px-5 py-3 bg-indigo-50/45 border-t border-indigo-100/80">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 mb-1.5">
             <MapPin className="w-3.5 h-3.5" />
-            <span>本月计划地点 / 活动</span>
+            <span>本月计划地点 / 活动（点击日期可选择是否加入）</span>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {monthDestinations.map((dest) => {
+            {monthDestinationSlots.map((item) => {
               const rangeLabel =
-                dest.start_date && dest.end_date && dest.end_date !== dest.start_date
-                  ? `${formatShortDate(dest.start_date)}–${formatShortDate(dest.end_date)}`
-                  : dest.start_date
-                  ? formatShortDate(dest.start_date)
-                  : '';
+                item.end_date !== item.start_date
+                  ? `${formatShortDate(item.start_date)}–${formatShortDate(item.end_date)}`
+                  : formatShortDate(item.start_date);
               return (
                 <button
-                  key={dest.id}
+                  key={item.key}
                   type="button"
                   onClick={() => {
-                    if (!rangeMode && dest.start_date) onSelectDay(dest.start_date);
+                    if (!rangeMode) onSelectDay(item.start_date);
                   }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200/70 text-[11px] text-neutral-800 hover:border-indigo-300 transition-colors"
                 >
@@ -561,10 +571,7 @@ export function AvailabilityCalendar({
                     {rangeLabel}
                   </span>
                   <span className="font-medium truncate max-w-[160px]">
-                    {dest.title}
-                  </span>
-                  <span className="text-[10px] text-neutral-400 tabular-nums">
-                    {dest.voteCount}票
+                    {item.dest.title}
                   </span>
                 </button>
               );

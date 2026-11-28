@@ -15,6 +15,12 @@ export interface Availability {
   updated_at: string;
 }
 
+export interface DestinationDateSlot {
+  id: string;
+  start_date: string; // YYYY-MM-DD
+  end_date: string; // YYYY-MM-DD
+}
+
 export interface Destination {
   id: string;
   title: string;
@@ -24,8 +30,9 @@ export interface Destination {
   budget_hotel: number | null;
   budget_activities: number | null;
   recommended_month: string | null;
-  start_date: string | null; // YYYY-MM-DD
-  end_date: string | null; // YYYY-MM-DD
+  start_date: string | null; // YYYY-MM-DD (legacy / first slot)
+  end_date: string | null; // YYYY-MM-DD (legacy / first slot)
+  date_slots?: DestinationDateSlot[] | null;
   notes: string | null;
   reference_url: string | null;
   created_by: string;
@@ -39,9 +46,18 @@ export interface DestinationVote {
   created_at: string;
 }
 
+export interface ActivityJoin {
+  id: string;
+  destination_id: string;
+  date: string; // YYYY-MM-DD
+  friend_name: string;
+  created_at: string;
+}
+
 export interface DestinationWithVotes extends Destination {
   voters: string[];
   voteCount: number;
+  slots: DestinationDateSlot[];
 }
 
 export interface PublicHoliday {

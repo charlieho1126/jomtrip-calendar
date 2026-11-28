@@ -1,10 +1,17 @@
-import { Availability, Destination, DestinationVote, Friend } from '@/types';
+import {
+  ActivityJoin,
+  Availability,
+  Destination,
+  DestinationVote,
+  Friend,
+} from '@/types';
 
 export interface DemoStore {
   friends: Friend[];
   availabilities: Availability[];
   destinations: Destination[];
   votes: DestinationVote[];
+  activityJoins: ActivityJoin[];
 }
 
 export const INITIAL_DEMO_DATA: DemoStore = {
@@ -71,6 +78,10 @@ export const INITIAL_DEMO_DATA: DemoStore = {
       recommended_month: '2026年12月 / 2027年1月',
       start_date: '2026-12-25',
       end_date: '2026-12-28',
+      date_slots: [
+        { id: 'slot-1', start_date: '2026-12-25', end_date: '2026-12-28' },
+        { id: 'slot-2', start_date: '2027-01-01', end_date: '2027-01-03' },
+      ],
       notes: '年底气候凉爽，AirAsia 从 KL 直飞很方便，可以包车去清莱或拜县。',
       reference_url: 'https://www.tourismthailand.org/Destinations/Provinces/Chiang-Mai/101',
       created_by: '小敏',
@@ -87,6 +98,9 @@ export const INITIAL_DEMO_DATA: DemoStore = {
       recommended_month: '2027年1月（大宝森节长周末）',
       start_date: '2027-01-22',
       end_date: '2027-01-24',
+      date_slots: [
+        { id: 'slot-3', start_date: '2027-01-22', end_date: '2027-01-24' },
+      ],
       notes: '不用请太多年假，凑个 3-4 天长周末就能出发，顺便吃平价海鲜大餐。',
       reference_url: null,
       created_by: '阿杰',
@@ -103,6 +117,7 @@ export const INITIAL_DEMO_DATA: DemoStore = {
       recommended_month: '2027年3月（开斋节拼假）',
       start_date: null,
       end_date: null,
+      date_slots: [],
       notes: '开斋节请 1 天假可以连休 5 天，刚好赶上九州初春早樱和温泉！',
       reference_url: null,
       created_by: '嘉欣',
@@ -119,5 +134,13 @@ export const INITIAL_DEMO_DATA: DemoStore = {
     { id: 'v-7', destination_id: 'd-2', friend_name: 'Kevin', created_at: '2026-11-23T09:00:00Z' },
     { id: 'v-8', destination_id: 'd-3', friend_name: '嘉欣', created_at: '2026-11-23T14:20:00Z' },
     { id: 'v-9', destination_id: 'd-3', friend_name: '小敏', created_at: '2026-11-24T08:00:00Z' },
+  ],
+  activityJoins: [
+    { id: 'j-1', destination_id: 'd-1', date: '2026-12-25', friend_name: '小敏', created_at: '2026-11-25T09:00:00Z' },
+    { id: 'j-2', destination_id: 'd-1', date: '2026-12-26', friend_name: '小敏', created_at: '2026-11-25T09:00:00Z' },
+    { id: 'j-3', destination_id: 'd-1', date: '2026-12-27', friend_name: '小敏', created_at: '2026-11-25T09:00:00Z' },
+    { id: 'j-4', destination_id: 'd-1', date: '2026-12-25', friend_name: '阿杰', created_at: '2026-11-25T09:10:00Z' },
+    { id: 'j-5', destination_id: 'd-1', date: '2026-12-26', friend_name: '阿杰', created_at: '2026-11-25T09:10:00Z' },
+    { id: 'j-6', destination_id: 'd-1', date: '2026-12-27', friend_name: '阿杰', created_at: '2026-11-25T09:10:00Z' },
   ],
 };
