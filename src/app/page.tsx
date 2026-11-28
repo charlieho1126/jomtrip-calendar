@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, MapPin, Info, AlertCircle } from 'lucide-react';
 import { useTripData } from '@/hooks/useTripData';
 import { computeTopDateRanges } from '@/lib/dateUtils';
+import { DestinationWithVotes } from '@/types';
 import { Header } from '@/components/Header';
 import { SummaryBar } from '@/components/SummaryBar';
 import { AvailabilityCalendar } from '@/components/AvailabilityCalendar';
@@ -26,6 +27,7 @@ export default function HomePage() {
     ensureFriend,
     setDatesStatus,
     addDestination,
+    updateDestination,
     updateDestinationSlots,
     deleteDestination,
     toggleVote,
@@ -47,6 +49,7 @@ export default function HomePage() {
   // Mobile tab state ('calendar' | 'destinations')
   const [mobileTab, setMobileTab] = useState<'calendar' | 'destinations'>('calendar');
   const [showAddDestModal, setShowAddDestModal] = useState(false);
+  const [editingDest, setEditingDest] = useState<DestinationWithVotes | null>(null);
 
   // Hydrate currentUser from localStorage
   useEffect(() => {
@@ -220,7 +223,14 @@ export default function HomePage() {
                 activityJoins={activityJoins}
                 currentUser={currentUser}
                 friends={friends}
-                onOpenAddModal={() => setShowAddDestModal(true)}
+                onOpenAddModal={() => {
+                  setEditingDest(null);
+                  setShowAddDestModal(true);
+                }}
+                onEditDestination={(dest) => {
+                  setEditingDest(dest);
+                  setShowAddDestModal(true);
+                }}
                 onToggleVote={(destId) =>
                   currentUser ? toggleVote(destId, currentUser) : undefined
                 }
@@ -257,13 +267,21 @@ export default function HomePage() {
         onRequireUser={() => setShowUserModal(true)}
       />
 
-      {/* Add Destination Modal */}
+      {/* Add / Edit Destination Modal */}
       <AddDestinationModal
+        key={editingDest ? `edit-${editingDest.id}` : 'create-new'}
         open={showAddDestModal}
-        onClose={() => setShowAddDestModal(false)}
-        onSubmit={(input) =>
-          currentUser ? addDestination(currentUser, input) : undefined
-        }
+        initialDestination={editingDest}
+        onClose={() => {
+          setShowAddDestModal(false);
+          setEditingDest(null);
+        }}
+        onSubmit={(input) => {
+          if (editingDest) {
+            return updateDestination(editingDest.id, input);
+          }
+          return currentUser ? addDestination(currentUser, input) : undefined;
+        }}
       />
 
       {/* Entry / Switch Friend Modal */}

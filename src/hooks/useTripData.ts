@@ -339,7 +339,51 @@ export function useTripData() {
     [friends, availabilities, destinations, votes, activityJoins, persistDemo, fetchAllFromSupabase]
   );
 
-  // 4. 更新目的地候选日期列表（支持多组候选日期）
+  // 4. 编辑目的地完整信息（群内每个人都可以编辑）
+  const updateDestination = useCallback(
+    async (destinationId: string, input: NewDestinationInput) => {
+      const normalizedSlots = normalizeDestinationSlots({ date_slots: input.date_slots });
+      const firstSlot = normalizedSlots[0] ?? null;
+
+      const patch = {
+        title: input.title,
+        suggested_days: input.suggested_days,
+        budget_rm: input.budget_rm,
+        budget_flight: input.budget_flight,
+        budget_hotel: input.budget_hotel,
+        budget_activities: input.budget_activities,
+        recommended_month: input.recommended_month,
+        start_date: firstSlot?.start_date ?? null,
+        end_date: firstSlot?.end_date ?? null,
+        date_slots: normalizedSlots,
+        notes: input.notes,
+        reference_url: input.reference_url,
+      };
+
+      const nextDests = destinations.map((d) =>
+        d.id === destinationId ? { ...d, ...patch } : d
+      );
+      setDestinations(nextDests);
+
+      if (!isSupabaseConfigured || !supabase) {
+        persistDemo(friends, availabilities, nextDests, votes, activityJoins);
+        return;
+      }
+
+      const { error: updErr } = await supabase
+        .from('destinations')
+        .update(patch)
+        .eq('id', destinationId);
+
+      if (updErr) {
+        console.error('updateDestination error:', updErr);
+        await fetchAllFromSupabase();
+      }
+    },
+    [friends, availabilities, destinations, votes, activityJoins, persistDemo, fetchAllFromSupabase]
+  );
+
+  // 5. 更新目的地候选日期列表（支持多组候选日期）
   const updateDestinationSlots = useCallback(
     async (destinationId: string, slots: DestinationDateSlot[]) => {
       const normalized = normalizeDestinationSlots({ date_slots: slots });
@@ -564,6 +608,7 @@ export function useTripData() {
     ensureFriend,
     setDatesStatus,
     addDestination,
+    updateDestination,
     updateDestinationSlots,
     deleteDestination,
     toggleVote,

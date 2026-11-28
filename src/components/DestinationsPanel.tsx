@@ -16,6 +16,7 @@ import {
   Check,
   X,
   Users,
+  Pencil,
 } from 'lucide-react';
 import {
   ActivityJoin,
@@ -31,6 +32,7 @@ interface DestinationsPanelProps {
   currentUser: string | null;
   friends: Friend[];
   onOpenAddModal: () => void;
+  onEditDestination: (dest: DestinationWithVotes) => void;
   onToggleVote: (destinationId: string) => Promise<void> | void;
   onUpdateSlots: (
     destinationId: string,
@@ -61,6 +63,7 @@ export function DestinationsPanel({
   currentUser,
   friends,
   onOpenAddModal,
+  onEditDestination,
   onToggleVote,
   onUpdateSlots,
   onJumpToDate,
@@ -512,17 +515,35 @@ export function DestinationsPanel({
                     )}
                   </div>
 
-                  {currentUser === dest.created_by && (
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleDeleteClick(dest)}
-                      className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0"
-                      title="删除此提案"
-                      aria-label="删除此提案"
+                      onClick={() => {
+                        if (!currentUser) {
+                          onRequireUser();
+                          return;
+                        }
+                        onEditDestination(dest);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors"
+                      title="编辑此内容"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Pencil className="w-3 h-3" />
+                      <span>编辑</span>
                     </button>
-                  )}
+
+                    {currentUser === dest.created_by && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClick(dest)}
+                        className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        title="删除此提案"
+                        aria-label="删除此提案"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );

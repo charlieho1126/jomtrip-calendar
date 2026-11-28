@@ -3,11 +3,12 @@
 import React, { useState } from 'react';
 import { X, MapPin, CalendarDays, Plus, Trash2 } from 'lucide-react';
 import { NewDestinationInput } from '@/hooks/useTripData';
-import { DestinationDateSlot } from '@/types';
+import { DestinationDateSlot, DestinationWithVotes } from '@/types';
 import { expandDateRange } from '@/lib/dateUtils';
 
 interface AddDestinationModalProps {
   open: boolean;
+  initialDestination?: DestinationWithVotes | null;
   onClose: () => void;
   onSubmit: (input: NewDestinationInput) => Promise<void> | void;
 }
@@ -34,19 +35,48 @@ function makeEmptySlot(): DraftSlot {
 
 export function AddDestinationModal({
   open,
+  initialDestination = null,
   onClose,
   onSubmit,
 }: AddDestinationModalProps) {
-  const [title, setTitle] = useState('');
-  const [suggestedDays, setSuggestedDays] = useState('4');
-  const [slots, setSlots] = useState<DraftSlot[]>([INITIAL_SLOT]);
-  const [budgetRm, setBudgetRm] = useState('');
-  const [budgetFlight, setBudgetFlight] = useState('');
-  const [budgetHotel, setBudgetHotel] = useState('');
-  const [budgetActivities, setBudgetActivities] = useState('');
-  const [recommendedMonth, setRecommendedMonth] = useState('');
-  const [notes, setNotes] = useState('');
-  const [referenceUrl, setReferenceUrl] = useState('');
+  const isEditing = Boolean(initialDestination);
+
+  const [title, setTitle] = useState(initialDestination?.title ?? '');
+  const [suggestedDays, setSuggestedDays] = useState(
+    String(initialDestination?.suggested_days ?? 4)
+  );
+  const [slots, setSlots] = useState<DraftSlot[]>(
+    initialDestination && initialDestination.slots.length > 0
+      ? initialDestination.slots.map((s) => ({ ...s }))
+      : [INITIAL_SLOT]
+  );
+  const [budgetRm, setBudgetRm] = useState(
+    initialDestination && initialDestination.budget_rm > 0
+      ? String(initialDestination.budget_rm)
+      : ''
+  );
+  const [budgetFlight, setBudgetFlight] = useState(
+    initialDestination?.budget_flight != null
+      ? String(initialDestination.budget_flight)
+      : ''
+  );
+  const [budgetHotel, setBudgetHotel] = useState(
+    initialDestination?.budget_hotel != null
+      ? String(initialDestination.budget_hotel)
+      : ''
+  );
+  const [budgetActivities, setBudgetActivities] = useState(
+    initialDestination?.budget_activities != null
+      ? String(initialDestination.budget_activities)
+      : ''
+  );
+  const [recommendedMonth, setRecommendedMonth] = useState(
+    initialDestination?.recommended_month ?? ''
+  );
+  const [notes, setNotes] = useState(initialDestination?.notes ?? '');
+  const [referenceUrl, setReferenceUrl] = useState(
+    initialDestination?.reference_url ?? ''
+  );
   const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
@@ -175,10 +205,12 @@ export function AddDestinationModal({
                 id="add-dest-title"
                 className="text-base font-bold text-neutral-900"
               >
-                新增想去的地方 / 活动
+                {isEditing ? '编辑地点 / 活动' : '新增想去的地方 / 活动'}
               </h2>
               <p className="text-xs text-neutral-500">
-                可添加多个候选日期，方便大家在日历上选日子加入
+                {isEditing
+                  ? '群内所有人均可共同编辑与补充信息'
+                  : '可添加多个候选日期，方便大家在日历上选日子加入'}
               </p>
             </div>
           </div>
@@ -460,7 +492,7 @@ export function AddDestinationModal({
               disabled={!title.trim() || submitting}
               className="flex-[2] py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-40 active:scale-[0.99] transition-all"
             >
-              {submitting ? '保存中...' : '发布目的地'}
+              {submitting ? '保存中...' : isEditing ? '保存修改' : '发布目的地'}
             </button>
           </div>
         </form>
