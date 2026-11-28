@@ -25,6 +25,7 @@ export default function HomePage() {
     ensureFriend,
     setDatesStatus,
     addDestination,
+    updateDestinationDates,
     deleteDestination,
     toggleVote,
   } = useTripData();
@@ -190,6 +191,7 @@ export default function HomePage() {
                 monthIndex={viewDate.monthIndex}
                 currentUser={currentUser}
                 availabilities={availabilities}
+                destinations={destinationsWithVotes}
                 totalFriends={friends.length}
                 selectedDay={selectedDay}
                 rangeMode={rangeMode}
@@ -219,6 +221,10 @@ export default function HomePage() {
                 onToggleVote={(destId) =>
                   currentUser ? toggleVote(destId, currentUser) : undefined
                 }
+                onUpdateDates={(destId, start, end) =>
+                  updateDestinationDates(destId, start, end)
+                }
+                onJumpToDate={handleJumpToDate}
                 onDeleteDestination={(destId) => deleteDestination(destId)}
                 onRequireUser={() => setShowUserModal(true)}
               />
@@ -233,9 +239,13 @@ export default function HomePage() {
         currentUser={currentUser}
         friends={friends}
         availabilities={availabilities}
+        destinations={destinationsWithVotes}
         onClose={() => setSelectedDay(null)}
         onSetStatus={(dateIso, status) =>
           currentUser ? setDatesStatus(currentUser, [dateIso], status) : undefined
+        }
+        onToggleVote={(destId) =>
+          currentUser ? toggleVote(destId, currentUser) : undefined
         }
         onStartRangeFromDate={handleStartRangeFromDate}
         onRequireUser={() => setShowUserModal(true)}

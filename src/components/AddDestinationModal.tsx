@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, MapPin } from 'lucide-react';
+import { X, MapPin, CalendarDays } from 'lucide-react';
 import { NewDestinationInput } from '@/hooks/useTripData';
+import { expandDateRange } from '@/lib/dateUtils';
 
 interface AddDestinationModalProps {
   open: boolean;
@@ -17,6 +18,8 @@ export function AddDestinationModal({
 }: AddDestinationModalProps) {
   const [title, setTitle] = useState('');
   const [suggestedDays, setSuggestedDays] = useState('4');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [budgetRm, setBudgetRm] = useState('');
   const [budgetFlight, setBudgetFlight] = useState('');
   const [budgetHotel, setBudgetHotel] = useState('');
@@ -40,12 +43,38 @@ export function AddDestinationModal({
     (parseOptionalInt(budgetHotel) ?? 0) +
     (parseOptionalInt(budgetActivities) ?? 0);
 
+  const handleStartDateChange = (val: string) => {
+    setStartDate(val);
+    if (val && endDate && endDate < val) {
+      setEndDate(val);
+    }
+    if (val && endDate && endDate >= val) {
+      const span = expandDateRange(val, endDate).length;
+      setSuggestedDays(String(span));
+    }
+  };
+
+  const handleEndDateChange = (val: string) => {
+    setEndDate(val);
+    if (startDate && val && val >= startDate) {
+      const span = expandDateRange(startDate, val).length;
+      setSuggestedDays(String(span));
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || submitting) return;
 
     const parsedTotal = parseOptionalInt(budgetRm) ?? breakdownSum;
     const days = Math.max(1, Math.min(60, parseInt(suggestedDays, 10) || 3));
+    const normalizedStart = startDate.trim() || null;
+    const normalizedEnd =
+      normalizedStart && endDate.trim()
+        ? endDate.trim() >= normalizedStart
+          ? endDate.trim()
+          : normalizedStart
+        : normalizedStart;
 
     let cleanUrl = referenceUrl.trim();
     if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
@@ -62,6 +91,8 @@ export function AddDestinationModal({
         budget_hotel: parseOptionalInt(budgetHotel),
         budget_activities: parseOptionalInt(budgetActivities),
         recommended_month: recommendedMonth.trim() || null,
+        start_date: normalizedStart,
+        end_date: normalizedEnd,
         notes: notes.trim() || null,
         reference_url: cleanUrl || null,
       });
@@ -69,6 +100,8 @@ export function AddDestinationModal({
       // Reset form
       setTitle('');
       setSuggestedDays('4');
+      setStartDate('');
+      setEndDate('');
       setBudgetRm('');
       setBudgetFlight('');
       setBudgetHotel('');
@@ -110,7 +143,7 @@ export function AddDestinationModal({
                 新增想去的地方 / 活动
               </h2>
               <p className="text-xs text-neutral-500">
-                发布后将自动为你投上第一票
+                填写日期后将同步显示在共享日历上
               </p>
             </div>
           </div>
@@ -140,9 +173,64 @@ export function AddDestinationModal({
               maxLength={60}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：泰国合艾美食之旅 / 沙巴跳岛 / 东京赏樱"
+              placeholder="例如：泰国合艾美食之旅 / 沙巴跳岛 / 演唱会"
               className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
             />
+          </div>
+
+          {/* 计划日期（选填，填了会显示在日历上） */}
+          <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200/70">
+            <div className="flex items-center justify-between mb-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-900">
+                <CalendarDays className="w-3.5 h-3.5 text-indigo-600" />
+                计划日期（选填 · 将显示在日历上）
+              </span>
+              {(startDate || endDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartDate('');
+                    setEndDate('');
+                  }}
+                  className="text-[11px] text-indigo-600 hover:underline"
+                >
+                  清除日期
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="dest-start-date"
+                  className="block text-[11px] text-indigo-700/80 mb-1"
+                >
+                  开始日期
+                </label>
+                <input
+                  id="dest-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => handleStartDateChange(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-white border border-indigo-200 text-xs tabular-nums text-neutral-900 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="dest-end-date"
+                  className="block text-[11px] text-indigo-700/80 mb-1"
+                >
+                  结束日期（单日可留空）
+                </label>
+                <input
+                  id="dest-end-date"
+                  type="date"
+                  min={startDate || undefined}
+                  value={endDate}
+                  onChange={(e) => handleEndDateChange(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-white border border-indigo-200 text-xs tabular-nums text-neutral-900 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
           </div>
 
           {/* 建议天数 + 人均总预算 */}

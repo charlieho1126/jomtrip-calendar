@@ -23,6 +23,8 @@ export interface NewDestinationInput {
   budget_hotel: number | null;
   budget_activities: number | null;
   recommended_month: string | null;
+  start_date: string | null;
+  end_date: string | null;
   notes: string | null;
   reference_url: string | null;
 }
@@ -292,7 +294,47 @@ export function useTripData() {
     [friends, availabilities, destinations, votes, persistDemo, fetchAllFromSupabase]
   );
 
-  // 4. 删除目的地卡片
+  // 4. 更新目的地计划日期（可随时给已创建的目的地加上或修改日期）
+  const updateDestinationDates = useCallback(
+    async (
+      destinationId: string,
+      startDate: string | null,
+      endDate: string | null
+    ) => {
+      const normalizedStart = startDate || null;
+      const normalizedEnd =
+        normalizedStart && endDate
+          ? endDate >= normalizedStart
+            ? endDate
+            : normalizedStart
+          : normalizedStart;
+
+      const nextDests = destinations.map((d) =>
+        d.id === destinationId
+          ? { ...d, start_date: normalizedStart, end_date: normalizedEnd }
+          : d
+      );
+      setDestinations(nextDests);
+
+      if (!isSupabaseConfigured || !supabase) {
+        persistDemo(friends, availabilities, nextDests, votes);
+        return;
+      }
+
+      const { error: updErr } = await supabase
+        .from('destinations')
+        .update({ start_date: normalizedStart, end_date: normalizedEnd })
+        .eq('id', destinationId);
+
+      if (updErr) {
+        console.error('updateDestinationDates error:', updErr);
+        await fetchAllFromSupabase();
+      }
+    },
+    [friends, availabilities, destinations, votes, persistDemo, fetchAllFromSupabase]
+  );
+
+  // 5. 删除目的地卡片
   const deleteDestination = useCallback(
     async (destinationId: string) => {
       const nextDests = destinations.filter((d) => d.id !== destinationId);
@@ -318,7 +360,7 @@ export function useTripData() {
     [friends, availabilities, destinations, votes, persistDemo, fetchAllFromSupabase]
   );
 
-  // 5. 切换「我也想去」投票
+  // 6. 切换「我也想去」投票
   const toggleVote = useCallback(
     async (destinationId: string, friendName: string) => {
       if (!friendName) return;
@@ -407,6 +449,7 @@ export function useTripData() {
     ensureFriend,
     setDatesStatus,
     addDestination,
+    updateDestinationDates,
     deleteDestination,
     toggleVote,
   };

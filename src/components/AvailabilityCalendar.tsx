@@ -11,8 +11,9 @@ import {
   Eraser,
   X,
   Sparkles,
+  MapPin,
 } from 'lucide-react';
-import { Availability, AvailabilityStatus } from '@/types';
+import { Availability, AvailabilityStatus, DestinationWithVotes } from '@/types';
 import { HOLIDAY_MAP, getMonthHolidays } from '@/data/malaysiaHolidays';
 import {
   expandDateRange,
@@ -26,6 +27,7 @@ interface AvailabilityCalendarProps {
   monthIndex: number; // 0-11
   currentUser: string | null;
   availabilities: Availability[];
+  destinations: DestinationWithVotes[];
   totalFriends: number;
   selectedDay: string | null;
   rangeMode: boolean;
@@ -40,11 +42,18 @@ interface AvailabilityCalendarProps {
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
+function getShortDestLabel(title: string): string {
+  // Trim after middot/dash/space to keep calendar cell label crisp
+  const firstPart = title.split(/[·\-—/（(]/)[0]?.trim() || title.trim();
+  return firstPart.length > 5 ? firstPart.slice(0, 5) : firstPart;
+}
+
 export function AvailabilityCalendar({
   year,
   monthIndex,
   currentUser,
   availabilities,
+  destinations,
   totalFriends,
   selectedDay,
   rangeMode,
@@ -69,8 +78,42 @@ export function AvailabilityCalendar({
       active = false;
     };
   }, []);
+
   const gridCells = useMemo(() => getMonthGrid(year, monthIndex), [year, monthIndex]);
   const monthHolidays = useMemo(() => getMonthHolidays(year, monthIndex), [year, monthIndex]);
+
+  // Map date -> scheduled destinations/activities
+  const destinationsByDate = useMemo(() => {
+    const map = new Map<string, DestinationWithVotes[]>();
+    for (const dest of destinations) {
+      if (!dest.start_date) continue;
+      const end = dest.end_date && dest.end_date >= dest.start_date ? dest.end_date : dest.start_date;
+      const dates = expandDateRange(dest.start_date, end);
+      for (const d of dates) {
+        const list = map.get(d) ?? [];
+        list.push(dest);
+        map.set(d, list);
+      }
+    }
+    return map;
+  }, [destinations]);
+
+  // Destinations that overlap with the currently viewed month
+  const monthDestinations = useMemo(() => {
+    const monthPrefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`;
+    const seen = new Set<string>();
+    const list: DestinationWithVotes[] = [];
+    destinationsByDate.forEach((dests, dateIso) => {
+      if (!dateIso.startsWith(monthPrefix)) return;
+      for (const dest of dests) {
+        if (!seen.has(dest.id)) {
+          seen.add(dest.id);
+          list.push(dest);
+        }
+      }
+    });
+    return list.sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+  }, [destinationsByDate, year, monthIndex]);
 
   // Precompute stats per date
   const dateStats = useMemo(() => {
@@ -133,8 +176,6 @@ export function AvailabilityCalendar({
       return;
     }
 
-    // In range mode: first click sets anchor, second click expands range;
-    // clicking again starts a new anchor.
     const effectiveAnchor =
       rangeAnchor ?? (rangeSelection.length === 1 ? rangeSelection[0] : null);
 
@@ -265,7 +306,7 @@ export function AvailabilityCalendar({
           </div>
         ) : (
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 可以 Join
@@ -277,6 +318,10 @@ export function AvailabilityCalendar({
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-neutral-400" />
                 不行
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-indigo-500" />
+                计划行程
               </span>
             </div>
             <div className="flex items-center gap-1 text-[10px] text-neutral-400">
@@ -308,7 +353,7 @@ export function AvailabilityCalendar({
       <div className="grid grid-cols-7 gap-1 sm:gap-1.5 px-2.5 sm:px-4 pb-4">
         {gridCells.map((dateIso, idx) => {
           if (!dateIso) {
-            return <div key={`empty-${idx}`} className="h-[62px] sm:h-[70px]" />;
+            return <div key={`empty-${idx}`} className="h-[72px] sm:h-[80px]" />;
           }
 
           const dayNum = Number(dateIso.slice(8, 10));
@@ -316,6 +361,7 @@ export function AvailabilityCalendar({
           const availCount = stats?.available ?? 0;
           const myStatus = stats?.myStatus;
           const holiday = HOLIDAY_MAP[dateIso];
+          const dayDests = destinationsByDate.get(dateIso) ?? [];
           const isToday = dateIso === todayIso;
           const isSelected = !rangeMode && selectedDay === dateIso;
           const isInRange = rangeMode && selectedSet.has(dateIso);
@@ -330,7 +376,7 @@ export function AvailabilityCalendar({
               key={dateIso}
               type="button"
               onClick={() => handleCellClick(dateIso)}
-              className={`relative h-[62px] sm:h-[70px] rounded-xl border p-1 sm:p-1.5 flex flex-col items-center justify-between transition-all active:scale-[0.96] select-none ${heatmapClass} ${
+              className={`relative h-[72px] sm:h-[80px] rounded-xl border p-1 sm:p-1.5 flex flex-col items-center justify-between transition-all active:scale-[0.96] select-none ${heatmapClass} ${
                 isInRange
                   ? 'ring-2 ring-neutral-900 ring-offset-1 z-10'
                   : isSelected
@@ -377,11 +423,11 @@ export function AvailabilityCalendar({
                 )}
               </div>
 
-              {/* Middle: Malaysia Public Holiday short label */}
-              <div className="w-full flex justify-center min-h-[14px]">
+              {/* Middle: Holiday + Destination/Activity chips */}
+              <div className="w-full flex flex-col items-center gap-0.5 min-h-[26px] justify-center overflow-hidden">
                 {holiday && (
                   <span
-                    className={`text-[9px] sm:text-[10px] font-medium px-1 rounded truncate max-w-full leading-tight ${
+                    className={`text-[9px] font-medium px-1 rounded truncate max-w-full leading-tight ${
                       isPeakHeat
                         ? 'bg-white/20 text-white'
                         : 'bg-rose-50 text-rose-600'
@@ -390,10 +436,23 @@ export function AvailabilityCalendar({
                     {holiday.shortLabel}
                   </span>
                 )}
+                {dayDests.length > 0 && (
+                  <span
+                    className={`text-[9px] font-semibold px-1 rounded truncate max-w-full leading-tight ${
+                      isPeakHeat
+                        ? 'bg-indigo-950/45 text-white'
+                        : 'bg-indigo-100/90 text-indigo-700'
+                    }`}
+                    title={dayDests.map((d) => d.title).join('、')}
+                  >
+                    {getShortDestLabel(dayDests[0].title)}
+                    {dayDests.length > 1 ? `+${dayDests.length - 1}` : ''}
+                  </span>
+                )}
               </div>
 
               {/* Bottom: Available friend count */}
-              <div className="h-[14px] flex items-center justify-center">
+              <div className="h-[13px] flex items-center justify-center">
                 {availCount > 0 ? (
                   <span
                     className={`text-[10px] sm:text-[11px] font-bold tabular-nums leading-none ${
@@ -470,6 +529,46 @@ export function AvailabilityCalendar({
               <Eraser className="w-3.5 h-3.5" />
               <span>清除</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Monthly Scheduled Destinations / Activities Strip */}
+      {monthDestinations.length > 0 && (
+        <div className="px-4 sm:px-5 py-3 bg-indigo-50/45 border-t border-indigo-100/80">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 mb-1.5">
+            <MapPin className="w-3.5 h-3.5" />
+            <span>本月计划地点 / 活动</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {monthDestinations.map((dest) => {
+              const rangeLabel =
+                dest.start_date && dest.end_date && dest.end_date !== dest.start_date
+                  ? `${formatShortDate(dest.start_date)}–${formatShortDate(dest.end_date)}`
+                  : dest.start_date
+                  ? formatShortDate(dest.start_date)
+                  : '';
+              return (
+                <button
+                  key={dest.id}
+                  type="button"
+                  onClick={() => {
+                    if (!rangeMode && dest.start_date) onSelectDay(dest.start_date);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200/70 text-[11px] text-neutral-800 hover:border-indigo-300 transition-colors"
+                >
+                  <span className="font-semibold text-indigo-600 tabular-nums">
+                    {rangeLabel}
+                  </span>
+                  <span className="font-medium truncate max-w-[160px]">
+                    {dest.title}
+                  </span>
+                  <span className="text-[10px] text-neutral-400 tabular-nums">
+                    {dest.voteCount}票
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

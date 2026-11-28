@@ -1,20 +1,23 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   MapPin,
   Plus,
   Heart,
   Calendar,
+  CalendarDays,
   Plane,
   Hotel,
   Utensils,
   ExternalLink,
   Trash2,
   Clock,
+  Check,
+  X,
 } from 'lucide-react';
 import { DestinationWithVotes, Friend } from '@/types';
-import { formatRM } from '@/lib/dateUtils';
+import { formatRM, formatShortDate } from '@/lib/dateUtils';
 
 interface DestinationsPanelProps {
   destinations: DestinationWithVotes[];
@@ -22,6 +25,12 @@ interface DestinationsPanelProps {
   friends: Friend[];
   onOpenAddModal: () => void;
   onToggleVote: (destinationId: string) => Promise<void> | void;
+  onUpdateDates: (
+    destinationId: string,
+    startDate: string | null,
+    endDate: string | null
+  ) => Promise<void> | void;
+  onJumpToDate: (dateIso: string) => void;
   onDeleteDestination: (destinationId: string) => Promise<void> | void;
   onRequireUser: () => void;
 }
@@ -32,9 +41,16 @@ export function DestinationsPanel({
   friends,
   onOpenAddModal,
   onToggleVote,
+  onUpdateDates,
+  onJumpToDate,
   onDeleteDestination,
   onRequireUser,
 }: DestinationsPanelProps) {
+  const [editingDateId, setEditingDateId] = useState<string | null>(null);
+  const [draftStart, setDraftStart] = useState('');
+  const [draftEnd, setDraftEnd] = useState('');
+  const [savingDate, setSavingDate] = useState(false);
+
   const friendColorMap = new Map(friends.map((f) => [f.name, f.avatar_color]));
 
   const handleVoteClick = (destId: string) => {
@@ -53,6 +69,38 @@ export function DestinationsPanel({
     onOpenAddModal();
   };
 
+  const handleOpenDateEditor = (dest: DestinationWithVotes) => {
+    if (!currentUser) {
+      onRequireUser();
+      return;
+    }
+    setEditingDateId(dest.id);
+    setDraftStart(dest.start_date ?? '');
+    setDraftEnd(dest.end_date ?? '');
+  };
+
+  const handleSaveDates = async (destId: string) => {
+    if (savingDate) return;
+    setSavingDate(true);
+    try {
+      await onUpdateDates(destId, draftStart || null, draftEnd || null);
+      setEditingDateId(null);
+    } finally {
+      setSavingDate(false);
+    }
+  };
+
+  const handleClearDates = async (destId: string) => {
+    if (savingDate) return;
+    setSavingDate(true);
+    try {
+      await onUpdateDates(destId, null, null);
+      setEditingDateId(null);
+    } finally {
+      setSavingDate(false);
+    }
+  };
+
   const handleDeleteClick = (dest: DestinationWithVotes) => {
     if (window.confirm(`确定要删除「${dest.title}」吗？`)) {
       onDeleteDestination(dest.id);
@@ -68,7 +116,7 @@ export function DestinationsPanel({
             想去的地方 & 预算
           </h2>
           <p className="text-xs text-neutral-500 mt-0.5">
-            按「我也想去」票数自动排序
+            设定日期后将同步出现在共享日历上
           </p>
         </div>
 
@@ -93,7 +141,7 @@ export function DestinationsPanel({
             还没有目的地提案
           </p>
           <p className="text-xs text-neutral-500 mt-1 mb-4">
-            添加大家想去的地方或节日活动，一起投票选出下一趟旅行！
+            添加大家想去的地方或节日活动，还可以直接标上日期同步到日历！
           </p>
           <button
             type="button"
@@ -112,6 +160,12 @@ export function DestinationsPanel({
               dest.budget_flight != null ||
               dest.budget_hotel != null ||
               dest.budget_activities != null;
+            const isEditingDate = editingDateId === dest.id;
+            const dateLabel = dest.start_date
+              ? dest.end_date && dest.end_date !== dest.start_date
+                ? `${formatShortDate(dest.start_date)} – ${formatShortDate(dest.end_date)}`
+                : formatShortDate(dest.start_date)
+              : null;
 
             return (
               <article
@@ -152,6 +206,41 @@ export function DestinationsPanel({
                         by {dest.created_by}
                       </span>
                     </div>
+
+                    {/* Scheduled Date Badge / Quick Set Date */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {dateLabel && dest.start_date ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onJumpToDate(dest.start_date!)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[11px] font-semibold hover:bg-indigo-100/80 transition-colors tabular-nums"
+                            title="点击在日历中查看"
+                          >
+                            <CalendarDays className="w-3 h-3" />
+                            <span>
+                              {dest.start_date.slice(0, 4)}年 {dateLabel}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDateEditor(dest)}
+                            className="text-[11px] font-medium text-neutral-400 hover:text-indigo-600 px-1.5 py-0.5 transition-colors"
+                          >
+                            改日期
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDateEditor(dest)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-neutral-50 text-neutral-600 border border-dashed border-neutral-300 text-[11px] font-medium hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/60 transition-colors"
+                        >
+                          <CalendarDays className="w-3 h-3" />
+                          <span>设定日期并同步到日历</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Vote button */}
@@ -183,6 +272,78 @@ export function DestinationsPanel({
                     </span>
                   </button>
                 </div>
+
+                {/* Inline Date Editor */}
+                {isEditingDate && (
+                  <div className="mt-3 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5 animate-fade-in">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-indigo-900">
+                        设定活动 / 出发日期
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDateId(null)}
+                        className="p-0.5 rounded text-indigo-400 hover:text-indigo-700"
+                        aria-label="关闭日期编辑"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-indigo-700/80 mb-1">
+                          开始日期
+                        </label>
+                        <input
+                          type="date"
+                          value={draftStart}
+                          onChange={(e) => {
+                            setDraftStart(e.target.value);
+                            if (draftEnd && e.target.value && draftEnd < e.target.value) {
+                              setDraftEnd(e.target.value);
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs tabular-nums focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-indigo-700/80 mb-1">
+                          结束日期（选填）
+                        </label>
+                        <input
+                          type="date"
+                          min={draftStart || undefined}
+                          value={draftEnd}
+                          onChange={(e) => setDraftEnd(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs tabular-nums focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      {dest.start_date ? (
+                        <button
+                          type="button"
+                          disabled={savingDate}
+                          onClick={() => handleClearDates(dest.id)}
+                          className="text-[11px] font-medium text-rose-600 hover:underline"
+                        >
+                          清除日期
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        type="button"
+                        disabled={!draftStart || savingDate}
+                        onClick={() => handleSaveDates(dest.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-40 transition-colors"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{savingDate ? '保存中...' : '保存并同步到日历'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Budget Block */}
                 <div className="mt-3 p-3 rounded-xl bg-neutral-50/90 border border-neutral-100">

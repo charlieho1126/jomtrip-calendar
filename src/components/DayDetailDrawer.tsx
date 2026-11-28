@@ -9,18 +9,27 @@ import {
   Eraser,
   CalendarRange,
   Sparkles,
+  MapPin,
+  Heart,
 } from 'lucide-react';
-import { Availability, AvailabilityStatus, Friend } from '@/types';
+import {
+  Availability,
+  AvailabilityStatus,
+  DestinationWithVotes,
+  Friend,
+} from '@/types';
 import { HOLIDAY_MAP } from '@/data/malaysiaHolidays';
-import { formatFullDateZh } from '@/lib/dateUtils';
+import { formatFullDateZh, formatRM, formatShortDate } from '@/lib/dateUtils';
 
 interface DayDetailDrawerProps {
   dateIso: string | null;
   currentUser: string | null;
   friends: Friend[];
   availabilities: Availability[];
+  destinations: DestinationWithVotes[];
   onClose: () => void;
   onSetStatus: (dateIso: string, status: AvailabilityStatus | null) => Promise<void> | void;
+  onToggleVote: (destinationId: string) => Promise<void> | void;
   onStartRangeFromDate: (dateIso: string) => void;
   onRequireUser: () => void;
 }
@@ -30,8 +39,10 @@ export function DayDetailDrawer({
   currentUser,
   friends,
   availabilities,
+  destinations,
   onClose,
   onSetStatus,
+  onToggleVote,
   onStartRangeFromDate,
   onRequireUser,
 }: DayDetailDrawerProps) {
@@ -40,9 +51,26 @@ export function DayDetailDrawer({
     [friends]
   );
 
+  const dayDestinations = useMemo(() => {
+    if (!dateIso) return [];
+    return destinations.filter((dest) => {
+      if (!dest.start_date) return false;
+      const end =
+        dest.end_date && dest.end_date >= dest.start_date
+          ? dest.end_date
+          : dest.start_date;
+      return dateIso >= dest.start_date && dateIso <= end;
+    });
+  }, [dateIso, destinations]);
+
   const dayBreakdown = useMemo(() => {
     if (!dateIso) {
-      return { available: [], maybe: [], unavailable: [], myStatus: null as AvailabilityStatus | null };
+      return {
+        available: [],
+        maybe: [],
+        unavailable: [],
+        myStatus: null as AvailabilityStatus | null,
+      };
     }
     const available: string[] = [];
     const maybe: string[] = [];
@@ -72,6 +100,14 @@ export function DayDetailDrawer({
       return;
     }
     onSetStatus(dateIso, status);
+  };
+
+  const handleVote = (destId: string) => {
+    if (!currentUser) {
+      onRequireUser();
+      return;
+    }
+    onToggleVote(destId);
   };
 
   const renderFriendChips = (names: string[], emptyText: string) => {
@@ -147,6 +183,54 @@ export function DayDetailDrawer({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Scheduled Destinations / Activities on this day */}
+        {dayDestinations.length > 0 && (
+          <div className="mb-4 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700">
+              <MapPin className="w-3.5 h-3.5" />
+              <span>当天计划地点 / 活动</span>
+            </div>
+            {dayDestinations.map((dest) => {
+              const hasVoted = Boolean(currentUser && dest.voters.includes(currentUser));
+              const rangeStr =
+                dest.start_date && dest.end_date && dest.end_date !== dest.start_date
+                  ? `${formatShortDate(dest.start_date)} – ${formatShortDate(dest.end_date)}`
+                  : dest.start_date
+                  ? formatShortDate(dest.start_date)
+                  : '';
+              return (
+                <div
+                  key={dest.id}
+                  className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200/70 flex items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-neutral-900 truncate">
+                      {dest.title}
+                    </div>
+                    <div className="text-[11px] text-indigo-700/80 tabular-nums mt-0.5">
+                      {rangeStr} · 人均约 {formatRM(dest.budget_rm)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleVote(dest.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all shrink-0 ${
+                      hasVoted
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white text-neutral-700 border-indigo-200 hover:border-emerald-300'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-3 h-3 ${hasVoted ? 'fill-white text-white' : ''}`}
+                    />
+                    <span className="tabular-nums">{dest.voteCount}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Current User Quick Action */}
         <div className="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200/70 mb-5">

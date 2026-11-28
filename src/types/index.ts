@@ -24,6 +24,8 @@ export interface Destination {
   budget_hotel: number | null;
   budget_activities: number | null;
   recommended_month: string | null;
+  start_date: string | null; // YYYY-MM-DD
+  end_date: string | null; // YYYY-MM-DD
   notes: string | null;
   reference_url: string | null;
   created_by: string;
